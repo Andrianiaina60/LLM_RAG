@@ -1,0 +1,65 @@
+services:
+  # --- Service PostgreSQL pour MLflow Backend ---
+  mlflow-postgres:
+    image: postgres:15-alpine
+    container_name: mlflow-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=mlflow
+      - POSTGRES_USER=mlflow
+      - POSTGRES_PASSWORD=${MLFLOW_POSTGRES_PASSWORD}
+    volumes:
+      - mlflow_postgres_data:/var/lib/postgresql/data
+    networks:
+      - data-platform-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  # --- Service MLflow Tracking Server ---
+  mlflow-server:
+    image: python:3.10-slim
+    container_name: mlflow-server
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      - MLFLOW_BACKEND_STORE_URI=postgresql://mlflow:${MLFLOW_POSTGRES_PASSWORD}@mlflow-postgres:5432/mlflow
+      - MLFLOW_S3_ENDPOINT_URL=http://mindsdb-minio:9000
+      - AWS_ACCESS_KEY_ID=${MINDSDB_MINIO_USER}
+      - AWS_SECRET_ACCESS_KEY=${MINDSDB_MINIO_PASSWORD}
+      - MLFLOW_S3_IGNORE_TLS=true
+      - MLFLOW_ARTIFACT_ROOT=s3://mlflow-artifacts/
+    command: >
+      sh -c "pip install --no-cache-dir mlflow==2.18.0 psycopg2-binary boto3 &&
+      mlflow server 
+      --backend-store-uri postgresql://mlflow:${MLFLOW_POSTGRES_PASSWORD}@mlflow-postgres:5432/mlflow
+      --default-artifact-root s3://mlflow-artifacts/
+      --host 0.0.0.0
+      --port 5000
+      --serve-artifacts"
+    networks:
+      - data-platform-net
+    depends_on:
+      mlflow-postgres:
+        condition: service_healthy
+      # mindsdb-minio:
+      #   condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  mlflow_postgres_data:
+
+networks:
+  data-platform-net:
+    external: true

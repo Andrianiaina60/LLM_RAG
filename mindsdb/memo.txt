@@ -1,0 +1,10 @@
+pip install flask requests
+python lmstudio_proxy.py
+
+# Tester le proxy
+curl http://localhost:5000/health
+
+# Tester les modèles disponibles
+curl http://localhost:5000/v1/models
+
+http://192.168.2.124:5000/v1/models

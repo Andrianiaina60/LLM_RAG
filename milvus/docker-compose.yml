@@ -1,0 +1,81 @@
+services:
+  # --- Service etcd pour Milvus ---
+  etcd:
+    container_name: milvus-etcd
+    image: quay.io/coreos/etcd:v3.5.18
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+    networks:
+      - data-platform-net
+    volumes:
+      - etcd_data:/etcd
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # --- Service Milvus Standalone ---
+  standalone:
+    container_name: milvus-standalone
+    image: milvusdb/milvus:v2.6.0
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      - ETCD_ENDPOINTS=milvus-etcd:2379
+      # - ETCD_ENDPOINTS=etcd:2379
+      - MINIO_ADDRESS=mindsdb-minio:9000
+      - MINIO_ACCESS_KEY_ID=${MINDSDB_MINIO_USER}
+      - MINIO_SECRET_ACCESS_KEY=${MINDSDB_MINIO_PASSWORD}
+      - MINIO_USE_SSL=false
+      - MQ_TYPE=woodpecker
+      - BUCKET=milvus-data
+    volumes:
+      - milvus_data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 300s
+      timeout: 20s
+      retries: 3
+    networks:
+      - data-platform-net
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    depends_on:
+      etcd:
+        condition: service_healthy
+      # mindsdb-minio:
+      #   condition: service_healthy
+
+  # --- Service Attu pour Milvus ---
+  attu:
+    container_name: milvus-attu
+    image: zilliz/attu:v2.4.9
+    restart: always
+    environment:
+      - MILVUS_URL=milvus-standalone:19530
+      - DEFAULT_USER=root
+    ports:
+      - "8001:3000"
+    depends_on:
+      standalone:
+        condition: service_healthy
+    networks:
+      - data-platform-net
+
+volumes:
+  etcd_data:
+  milvus_data:
+
+networks:
+  data-platform-net:
+    external: true
+
+

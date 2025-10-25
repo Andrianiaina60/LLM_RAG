@@ -1,0 +1,47 @@
+services:
+  # --- Service MindsDB Principal ---
+  mindsdb:
+    # image: oelyhasina/mindsdb:v0.0.1
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    user: root
+    container_name: mindsdb_prod
+    restart: unless-stopped
+    ports:
+      - "47334:47334" # API HTTP / UI
+      - "47335:47335" # API MySQL
+    volumes:
+      - mindsdb_data:/root/mdb_storage
+      - ./mindsdb_config/config.json:/root/mindsdb_config.json:ro
+    networks:
+      - data-platform-net
+    environment:
+      - MINDSDB_USERNAME=${MINDSDB_USER}
+      - MINDSDB_PASSWORD=${MINDSDB_PASSWORD}
+      - AWS_ACCESS_KEY_ID=${MINDSDB_MINIO_USER}
+      - AWS_SECRET_ACCESS_KEY=${MINDSDB_MINIO_PASSWORD}
+      - AWS_ENDPOINT_URL=http://mindsdb-minio:9000
+      - AWS_S3_USE_SSL=false
+      - S3_SIGNATURE_VERSION=s3v4
+      - AWS_S3_USE_SIGV4=true
+      - BUCKET=mindmodel
+    # command: >  # Ajout d'une commande personnalisée pour installer PyMilvus
+    #   sh -c "pip install --no-cache-dir pymilvus==2.6.0 &&
+    #          exec mindsdb"  # 'mindsdb' est la commande par défaut pour démarrer le serveur
+    # depends_on:
+    #   mindsdb-minio:
+    #     condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:47334"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  mindsdb_data:
+
+networks:
+  data-platform-net:
+    external: true
